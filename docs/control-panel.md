@@ -27,7 +27,18 @@ in clear text. The proxy should set `X-Forwarded-Proto`, so that the session coo
 - Each alert service can be set up once, because Gatus has one destination per service. Saved passwords and tokens are
   never shown again. A service that isn't in the list may work with **Webhook (any service)**.
 - **Send test** sends an example outage and its recovery. On GitHub, for example, it opens an issue and closes it again.
+- Set `concurrency: 50` in your own `config.yaml`, as in the example. With the default of 3, a few sites that don't
+  answer hold up all other checks.
 - There is one password and no user accounts.
+
+## How many monitors
+Measured with the limits of a Google Cloud e2-micro (25% of a core, 45 disk writes per second), HTTPS checks once a minute
+and `concurrency: 50`: 1,000 monitors work, and the disk is the limit at about 3,000. Plan with 300 or fewer, because
+
+- the web pages take under a second to load with 300 monitors, and over three seconds with 1,000
+- Gatus starts monitors one after the other, 0.2 seconds apart, every time a change is saved: 300 take over a minute
+
+An HTTPS check sends about 2.3 kB, so one check per minute adds up to about 0.1 GB of outgoing traffic per month.
 
 ## Merge a new version of Gatus
 All additions live in new files: `panel/`, `config/panel.go`, `watchdog/outage.go`, `web/app/src/panel.css` and

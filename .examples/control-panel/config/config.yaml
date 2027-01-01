@@ -2,3 +2,7 @@
 storage:
   type: sqlite
   path: /data/data.db
+
+# How many checks may run at the same time. The default of Gatus is 3, so a few sites that don't answer, which take 10
+# seconds each, would hold up all other checks.
+concurrency: 50
