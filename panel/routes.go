@@ -2,14 +2,11 @@ package panel
 
 import (
 	"errors"
-	"fmt"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/TwiN/gatus/v5/alerting"
-	"github.com/TwiN/gatus/v5/alerting/alert"
 	"github.com/TwiN/gatus/v5/config"
 	"github.com/TwiN/gatus/v5/config/endpoint"
 	"github.com/TwiN/gatus/v5/storage"
@@ -243,161 +240,15 @@ func parseMonitor(c *fiber.Ctx) (*Monitor, error) {
 	if monitor.Client != nil && *monitor.Client == (Client{}) {
 		monitor.Client = nil
 	}
+	// A site that doesn't answer has the status 0, so without this it would be up for conditions like [STATUS] < 400
+	isWebsite := strings.HasPrefix(monitor.URL, "http://") || strings.HasPrefix(monitor.URL, "https://")
+	if isWebsite && monitor.DNS == nil && !strings.Contains(strings.Join(monitor.Conditions, " "), "[CONNECTED]") {
+		monitor.Conditions = append([]string{"[CONNECTED] == true"}, monitor.Conditions...)
+	}
 	for _, monitorAlert := range monitor.Alerts {
-		if monitorAlert == nil || (monitorAlert.Type != string(alert.TypeTelegram) && monitorAlert.Type != string(alert.TypeEmail)) {
+		if monitorAlert == nil || findChannelType(monitorAlert.Type) == nil {
 			return nil, errUnknownChannel
 		}
 	}
 	return monitor, nil
-}
-
-//////////////
-// Channels //
-//////////////
-
-// channelView never contains a secret, only whether there is one
-type channelView struct {
-	Telegram  *Telegram       `json:"telegram"`
-	Email     *Email          `json:"email"`
-	HasSecret map[string]bool `json:"hasSecret"`
-	// External lists the channels that are configured in a file that the panel doesn't manage
-	External []string `json:"external"`
-}
-
-func handleListChannels(cfg *config.Config, loaded *File) fiber.Handler {
-	return func(c *fiber.Ctx) error {
-		file, err := read()
-		if err != nil {
-			return sendError(c, fiber.StatusInternalServerError, err.Error())
-		}
-		view := channelView{HasSecret: map[string]bool{}, External: []string{}}
-		if cfg.Alerting != nil {
-			if cfg.Alerting.Telegram != nil && (loaded.Alerting == nil || loaded.Alerting.Telegram == nil) {
-				view.External = append(view.External, string(alert.TypeTelegram))
-			}
-			if cfg.Alerting.Email != nil && (loaded.Alerting == nil || loaded.Alerting.Email == nil) {
-				view.External = append(view.External, string(alert.TypeEmail))
-			}
-		}
-		if file.Alerting != nil {
-			if telegram := file.Alerting.Telegram; telegram != nil {
-				view.HasSecret["telegram"] = len(telegram.Token) > 0
-				telegram.Token = ""
-				view.Telegram = telegram
-			}
-			if email := file.Alerting.Email; email != nil {
-				view.HasSecret["email"] = len(email.Password) > 0
-				email.Password = ""
-				view.Email = email
-			}
-		}
-		return c.JSON(view)
-	}
-}
-
-// parseChannel sets the channel of the request in the file. An empty secret means that the saved one is kept.
-func parseChannel(c *fiber.Ctx, file *File) error {
-	if file.Alerting == nil {
-		file.Alerting = &Alerting{}
-	}
-	switch c.Params("type") {
-	case string(alert.TypeTelegram):
-		channel := &Telegram{}
-		if err := c.BodyParser(channel); err != nil {
-			return errors.New("invalid request")
-		}
-		if len(channel.Token) == 0 && file.Alerting.Telegram != nil {
-			channel.Token = file.Alerting.Telegram.Token
-		}
-		if len(channel.Token) == 0 || len(channel.ID) == 0 {
-			return errors.New("The bot token and the chat ID are required")
-		}
-		file.Alerting.Telegram = channel
-	case string(alert.TypeEmail):
-		channel := &Email{}
-		if err := c.BodyParser(channel); err != nil {
-			return errors.New("invalid request")
-		}
-		// The saved password is only kept for the server it was entered for, so that it can't be sent to another one
-		if previous := file.Alerting.Email; len(channel.Password) == 0 && previous != nil && len(previous.Password) > 0 {
-			if previous.Host != channel.Host {
-				return errors.New("Enter the password again, because the server has changed")
-			}
-			channel.Password = previous.Password
-		}
-		file.Alerting.Email = channel
-	default:
-		return errUnknownChannel
-	}
-	return nil
-}
-
-func handleSaveChannel(c *fiber.Ctx) error {
-	return respond(c, update(func(file *File) error { return parseChannel(c, file) }))
-}
-
-func handleDeleteChannel(c *fiber.Ctx) error {
-	return respond(c, update(func(file *File) error {
-		if file.Alerting == nil {
-			return nil
-		}
-		switch c.Params("type") {
-		case string(alert.TypeTelegram):
-			file.Alerting.Telegram = nil
-		case string(alert.TypeEmail):
-			file.Alerting.Email = nil
-		default:
-			return errUnknownChannel
-		}
-		for _, monitor := range file.Endpoints {
-			var remaining []*Alert
-			for _, monitorAlert := range monitor.Alerts {
-				if monitorAlert.Type != c.Params("type") {
-					remaining = append(remaining, monitorAlert)
-				}
-			}
-			monitor.Alerts = remaining
-		}
-		if *file.Alerting == (Alerting{}) {
-			file.Alerting = nil
-		}
-		return nil
-	}))
-}
-
-// handleTestChannel sends a test message with the settings of the request, without saving them
-func handleTestChannel(c *fiber.Ctx) error {
-	file, err := read()
-	if err != nil {
-		return respond(c, err)
-	}
-	if err = parseChannel(c, file); err != nil {
-		return respond(c, err)
-	}
-	data, err := yaml.Marshal(file.Alerting)
-	if err != nil {
-		return respond(c, err)
-	}
-	alertingConfig := &alerting.Config{}
-	if err = yaml.Unmarshal(data, alertingConfig); err != nil {
-		return respond(c, err)
-	}
-	alertProvider := alertingConfig.GetAlertingProviderByAlertType(alert.Type(c.Params("type")))
-	if alertProvider == nil {
-		return respond(c, errUnknownChannel)
-	}
-	if err = alertProvider.Validate(); err != nil {
-		return respond(c, err)
-	}
-	description := "This is only a test message from the control panel. Nothing is down."
-	err = alertProvider.Send(
-		&endpoint.Endpoint{Name: "Test message"},
-		&alert.Alert{Type: alert.Type(c.Params("type")), Description: &description, FailureThreshold: 1, SuccessThreshold: 1},
-		&endpoint.Result{Success: true},
-		true,
-	)
-	if err != nil {
-		return respond(c, fmt.Errorf("the message could not be sent: %w", err))
-	}
-	return c.SendStatus(fiber.StatusNoContent)
 }

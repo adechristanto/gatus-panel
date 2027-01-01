@@ -68,7 +68,7 @@ export const toForm = (monitor) => {
     else if (form.type === 'website' && !form.keyword && (match = condition.match(/^\[BODY\] == pat\(\*([^*]+)\*\)$/))) form.keyword = match[1]
     else if (!form.maxResponseTime && (match = condition.match(/^\[RESPONSE_TIME\] < (\d+)$/))) form.maxResponseTime = match[1]
     else if (form.type === 'website' && !form.certificateDays && (match = condition.match(/^\[CERTIFICATE_EXPIRATION\] > (\d+)h$/)) && match[1] % 24 === 0) form.certificateDays = String(match[1] / 24)
-    else if (['ping', 'port'].includes(form.type) && condition === CONNECTED) continue
+    else if (['website', 'ping', 'port'].includes(form.type) && condition === CONNECTED) continue
     else if (form.type === 'dns' && condition === DNS_OK) continue
     else extra.push(condition)
   }
@@ -99,7 +99,8 @@ export const fromForm = (form) => {
   const conditions = []
   if (form.type === 'website') {
     if (!/^https?:\/\//.test(url)) url = `https://${url}`
-    conditions.push(form.status ? `[STATUS] == ${form.status}` : REDIRECT_OK)
+    // A site that doesn't answer has the status 0, which is below 400 as well
+    conditions.push(CONNECTED, form.status ? `[STATUS] == ${form.status}` : REDIRECT_OK)
     if (form.keyword.includes('*')) throw new Error('The text to look for cannot contain *')
     if (form.keyword) conditions.push(`[BODY] == pat(*${form.keyword}*)`)
     if (form.certificateDays && url.startsWith('https://')) conditions.push(`[CERTIFICATE_EXPIRATION] > ${form.certificateDays * 24}h`)

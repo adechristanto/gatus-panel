@@ -31,30 +31,8 @@ var (
 
 // File is the content of the panel's file. It only uses keys that Gatus itself understands.
 type File struct {
-	Alerting  *Alerting  `yaml:"alerting,omitempty"`
-	Endpoints []*Monitor `yaml:"endpoints"`
-}
-
-// Alerting contains the notification channels managed by the panel
-type Alerting struct {
-	Telegram *Telegram `yaml:"telegram,omitempty"`
-	Email    *Email    `yaml:"email,omitempty"`
-}
-
-// Telegram mirrors the configuration of Gatus' telegram provider
-type Telegram struct {
-	Token string `yaml:"token" json:"token,omitempty"`
-	ID    string `yaml:"id" json:"id"`
-}
-
-// Email mirrors the configuration of Gatus' email provider
-type Email struct {
-	From     string `yaml:"from" json:"from"`
-	Username string `yaml:"username,omitempty" json:"username"`
-	Password string `yaml:"password,omitempty" json:"password,omitempty"`
-	Host     string `yaml:"host" json:"host"`
-	Port     int    `yaml:"port" json:"port"`
-	To       string `yaml:"to" json:"to"`
+	Alerting  map[string]map[string]any `yaml:"alerting,omitempty"` // type of the channel -> settings, see channelTypes
+	Endpoints []*Monitor                `yaml:"endpoints"`
 }
 
 // Monitor mirrors the parts of endpoint.Endpoint that can be edited in the panel
@@ -190,16 +168,6 @@ func validate(directory string, file *File) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := config.ValidateDirectoryWithFile(directory, FileName, data)
-	if err != nil {
-		return err
-	}
-	// Gatus only logs a warning when a provider is invalid, and then sends no alerts at all
-	if file.Alerting != nil && file.Alerting.Telegram != nil && cfg.Alerting.Telegram == nil {
-		return errors.New("the Telegram settings are not valid")
-	}
-	if file.Alerting != nil && file.Alerting.Email != nil && cfg.Alerting.Email == nil {
-		return errors.New("the email settings are not valid")
-	}
-	return nil
+	_, err = config.ValidateDirectoryWithFile(directory, FileName, data)
+	return err
 }
