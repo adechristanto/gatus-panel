@@ -18,6 +18,11 @@ const routes = [
         path: '/suites/:key',
         name: 'SuiteDetails',
         component: SuiteDetails
+    },
+    { // gatus-panel: in its own file, so that the status page doesn't get heavier
+        path: '/admin',
+        name: 'Admin',
+        component: () => import(/* webpackChunkName: "admin" */ '@/views/admin/AdminPanel.vue')
     }
 ];
 

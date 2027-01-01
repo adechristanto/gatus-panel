@@ -1,0 +1,21 @@
+services:
+  gatus:
+    image: ghcr.io/adechristanto/gatus-panel:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # At least 12 characters. Keep it in a file called .env next to this one: GATUS_PANEL_PASSWORD=...
+      - GATUS_PANEL_PASSWORD=${GATUS_PANEL_PASSWORD}
+      - GATUS_CONFIG_PATH=/config
+      # Time zone used in the alerts
+      - TZ=Europe/Berlin
+    volumes:
+      - ./config:/config
+      - ./data:/data
+    # Keeps the logs from filling up a small disk
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
