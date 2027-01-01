@@ -38,7 +38,9 @@ and `concurrency: 50`: 1,000 monitors work, and the disk is the limit at about 3
 - the web pages take under a second to load with 300 monitors, and over three seconds with 1,000
 - Gatus starts monitors one after the other, 0.2 seconds apart, every time a change is saved: 300 take over a minute
 
-An HTTPS check sends about 2.3 kB, so one check per minute adds up to about 0.1 GB of outgoing traffic per month.
+An HTTPS check sends up to 2.3 kB, so one check per minute adds up to at most 0.1 GB of outgoing traffic per month. It is
+about a tenth of that for sites that keep the connection open. On Google Cloud, only 1 GiB per month is free by default,
+but [200 GiB with the Standard network tier](https://cloud.google.com/network-tiers/pricing).
 
 ## Merge a new version of Gatus
 All additions live in new files: `panel/`, `config/panel.go`, `watchdog/outage.go`, `web/app/src/panel.css` and
