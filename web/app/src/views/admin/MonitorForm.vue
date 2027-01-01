@@ -1,6 +1,6 @@
 <template>
   <Modal :title="monitor ? `Edit ${monitor.name}` : 'Add monitor'" wide @close="$emit('close')">
-    <form class="space-y-5" @submit.prevent="save">
+    <form class="flex flex-col gap-5" @submit.prevent="save">
       <div v-if="form.type !== 'other'" class="grid grid-cols-4 gap-1 rounded-md bg-muted p-1" role="group" aria-label="Type">
         <button
           v-for="type in TYPES"
@@ -14,7 +14,7 @@
       </div>
 
       <Field :label="addressLabel" :hint="addressHint">
-        <Input v-model="form.address" required :placeholder="addressPlaceholder" autocapitalize="off" spellcheck="false" />
+        <Input v-model="form.address" required :placeholder="addressPlaceholder" :inputmode="form.type === 'website' ? 'url' : null" autocapitalize="off" autocorrect="off" spellcheck="false" />
       </Field>
       <div v-if="form.type === 'dns'" class="grid gap-4 sm:grid-cols-2">
         <Field label="Domain to look up"><Input v-model="form.queryName" required placeholder="example.org" autocapitalize="off" spellcheck="false" /></Field>
@@ -31,24 +31,29 @@
         Gatus identifies a monitor by its name and group. Changing them deletes its history so far.
       </p>
 
-      <div class="grid gap-4 sm:grid-cols-2">
-        <Field label="Check every">
-          <select v-model="form.interval" :class="selectClass"><option v-for="[value, label] in intervals" :key="value" :value="value">{{ label }}</option></select>
-        </Field>
-        <Field label="Too slow after (ms, optional)" hint="Slower answers count as down."><Input v-model="form.maxResponseTime" type="number" min="1" placeholder="2000" /></Field>
-        <template v-if="form.type === 'website'">
-          <Field label="Page must contain (optional)"><Input v-model="form.keyword" placeholder="Welcome" /></Field>
-          <Field label="Certificate must be valid for (days)" hint="Leave empty to ignore the certificate's expiry."><Input v-model="form.certificateDays" type="number" min="1" /></Field>
-        </template>
-      </div>
+      <Field label="Check every">
+        <select v-model="form.interval" :class="selectClass"><option v-for="[value, label] in intervals" :key="value" :value="value">{{ label }}</option></select>
+      </Field>
+
+      <details class="rounded-md border px-4" :open="showChecks">
+        <summary :class="summaryClass">What counts as down</summary>
+        <div class="grid gap-4 sm:grid-cols-2 pb-4">
+          <p class="sm:col-span-2 text-sm text-muted-foreground">No answer or an error always counts. You can add more:</p>
+          <Field label="Slower than (ms)"><Input v-model="form.maxResponseTime" type="number" inputmode="numeric" min="1" placeholder="2000" /></Field>
+          <template v-if="form.type === 'website'">
+            <Field label="This text is missing"><Input v-model="form.keyword" placeholder="Welcome" /></Field>
+            <Field label="Certificate expires within (days)" hint="Leave empty to ignore it."><Input v-model="form.certificateDays" type="number" inputmode="numeric" min="1" /></Field>
+          </template>
+        </div>
+      </details>
 
       <fieldset class="rounded-md border p-4">
         <legend class="px-1 text-sm font-medium">Alerts</legend>
-        <p v-if="!channels.length" class="text-sm text-muted-foreground">No channel is set up yet. You can add Telegram or email on the Alerts tab.</p>
+        <p v-if="!channels.length" class="text-sm text-muted-foreground">No alert service is set up yet. Add one on the Alerts tab.</p>
         <template v-else>
           <div class="flex flex-wrap gap-x-6 gap-y-2">
-            <label v-for="channel in channels" :key="channel" class="flex items-center gap-2 text-sm min-h-[2rem]">
-              <input v-model="form.channels" type="checkbox" :value="channel" class="h-4 w-4 accent-emerald-600" /> {{ CHANNEL_NAMES[channel] }}
+            <label v-for="channel in channels" :key="channel.type" class="flex items-center gap-2 text-sm min-h-[2.75rem]">
+              <input v-model="form.channels" type="checkbox" :value="channel.type" class="h-5 w-5 accent-emerald-600" /> {{ channel.name }}
             </label>
           </div>
           <div v-if="form.channels.length" class="grid gap-4 sm:grid-cols-3 mt-4">
@@ -59,36 +64,37 @@
         </template>
       </fieldset>
 
-      <details class="rounded-md border px-4 py-3">
-        <summary class="cursor-pointer text-sm font-medium">Advanced</summary>
-        <div class="space-y-4 pt-4">
+      <details class="rounded-md border px-4">
+        <summary :class="summaryClass">Advanced</summary>
+        <div class="space-y-4 pb-4">
           <template v-if="form.type === 'website'">
             <div class="grid gap-4 sm:grid-cols-2">
               <Field label="Method"><select v-model="form.method" :class="selectClass"><option v-for="method in ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']" :key="method">{{ method }}</option></select></Field>
-              <Field label="Expected status code" hint="Empty: anything below 400 is fine."><Input v-model="form.status" type="number" min="100" max="599" placeholder="Any below 400" /></Field>
+              <Field label="Expected status code" hint="Empty: anything below 400 is fine."><Input v-model="form.status" type="number" inputmode="numeric" min="100" max="599" placeholder="Any below 400" /></Field>
             </div>
             <Field label="Headers" hint="One per line, like Name: value"><textarea v-model="form.headers" rows="2" :class="textareaClass" spellcheck="false"></textarea></Field>
             <Field v-if="!['GET', 'HEAD'].includes(form.method)" label="Body"><textarea v-model="form.body" rows="3" :class="textareaClass" spellcheck="false"></textarea></Field>
-            <label class="flex items-center gap-2 text-sm"><input v-model="form.insecure" type="checkbox" class="h-4 w-4 accent-emerald-600" /> Accept invalid certificates</label>
+            <label class="flex items-center gap-2 text-sm min-h-[2.75rem]"><input v-model="form.insecure" type="checkbox" class="h-5 w-5 accent-emerald-600" /> Accept invalid certificates</label>
           </template>
           <Field label="Timeout" hint="Empty: 10s. Write it like 5s."><Input v-model="form.timeout" placeholder="10s" /></Field>
           <Field label="Extra conditions" hint="One Gatus condition per line, for example [BODY].status == UP"><textarea v-model="form.extraConditions" rows="2" :class="textareaClass" spellcheck="false"></textarea></Field>
         </div>
       </details>
 
-      <div v-if="testResult" role="status" class="rounded-md border px-4 py-3 text-sm" :class="testResult.success ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200'">
-        <p class="font-medium">{{ testResult.success ? 'The check passes' : 'The check fails' }}, {{ testResult.duration }} ms<template v-if="testResult.status">, status {{ testResult.status }}</template></p>
-        <ul class="mt-1 space-y-0.5 break-words">
-          <li v-for="error in testResult.errors || []" :key="error">{{ error }}</li>
-          <li v-for="condition in failedConditions" :key="condition.condition">Not met: {{ condition.condition }}</li>
-        </ul>
-      </div>
-      <p v-if="error" role="alert" class="text-sm text-red-700 dark:text-red-400 break-words">{{ error }}</p>
-
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" class="mr-auto" :disabled="!!busy" @click="test">{{ busy === 'test' ? 'Testing…' : 'Test now' }}</Button>
-        <Button type="button" variant="ghost" @click="$emit('close')">Cancel</Button>
-        <Button type="submit" :disabled="!!busy">{{ busy === 'save' ? 'Saving…' : 'Save' }}</Button>
+      <div class="sticky bottom-0 mt-auto -mx-4 sm:-mx-6 space-y-3 border-t bg-card px-4 sm:px-6 py-3">
+        <div v-if="testResult" role="status" class="max-h-40 overflow-y-auto rounded-md border px-3 py-2 text-sm" :class="testResult.success ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200'">
+          <p class="font-medium">{{ testResult.success ? 'The check passes' : 'The check fails' }}, {{ testResult.duration }} ms<template v-if="testResult.status">, status {{ testResult.status }}</template></p>
+          <ul class="mt-1 space-y-0.5 break-words">
+            <li v-for="error in testResult.errors || []" :key="error">{{ error }}</li>
+            <li v-for="condition in failedConditions" :key="condition.condition">Not met: {{ condition.condition }}</li>
+          </ul>
+        </div>
+        <p v-if="error" role="alert" class="text-sm text-red-700 dark:text-red-400 break-words">{{ error }}</p>
+        <div class="flex gap-2">
+          <Button type="button" variant="outline" class="flex-1 sm:flex-none sm:mr-auto" :disabled="!!busy" @click="test">{{ busy === 'test' ? 'Testing…' : 'Test now' }}</Button>
+          <Button type="button" variant="ghost" class="hidden sm:inline-flex" @click="$emit('close')">Cancel</Button>
+          <Button type="submit" class="flex-1 sm:flex-none" :disabled="!!busy">{{ busy === 'save' ? 'Saving…' : 'Save' }}</Button>
+        </div>
       </div>
     </form>
   </Modal>
@@ -101,7 +107,7 @@ import { Input } from '@/components/ui/input'
 import Field from './FormField.vue'
 import Modal from './ModalDialog.vue'
 import { api, waitForReload } from './api'
-import { CHANNEL_NAMES, selectClass, textareaClass } from './shared'
+import { selectClass, summaryClass, textareaClass } from './shared'
 import { TYPES, emptyForm, fromForm, toForm } from './monitor'
 
 const props = defineProps({
@@ -111,13 +117,15 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'saved'])
 
-const form = reactive(props.monitor ? toForm(props.monitor) : emptyForm(props.channels))
+const form = reactive(props.monitor ? toForm(props.monitor) : emptyForm(props.channels.map(({ type }) => type)))
+// Kept short on a phone, unless there is something in it that differs from a new monitor
+const showChecks = window.matchMedia('(min-width: 640px)').matches || !!(form.keyword || form.maxResponseTime)
 const busy = ref('')
 const error = ref('')
 const testResult = ref(null)
 
 const withCurrent = (options, current) => options.some(([value]) => value === current) ? options : [[current, current], ...options]
-const intervals = withCurrent([['30s', '30 seconds'], ['1m', 'minute'], ['2m', '2 minutes'], ['5m', '5 minutes'], ['15m', '15 minutes'], ['1h', 'hour']], form.interval)
+const intervals = withCurrent([['30s', '30 seconds'], ['1m', '1 minute'], ['2m', '2 minutes'], ['5m', '5 minutes'], ['15m', '15 minutes'], ['1h', '1 hour']], form.interval)
 const reminders = withCurrent([['', 'Never'], ['30m', 'Every 30 minutes'], ['1h', 'Every hour'], ['6h', 'Every 6 hours'], ['24h', 'Every day']], form.reminderInterval)
 const thresholds = (current) => [...new Set([1, 2, 3, 5, 10, current])].sort((a, b) => a - b)
 

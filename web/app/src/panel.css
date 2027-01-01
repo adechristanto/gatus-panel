@@ -1,0 +1,39 @@
+/* This file is not part of upstream Gatus. It makes the pages, and above all the control panel, work on phones. */
+
+/* Safari zooms in on a field whose text is smaller than 16px when it gets the focus, and never zooms out again */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+
+  .panel :where(button, select, summary, input:not([type="checkbox"]), a[href]) { min-height: 44px; }
+  .panel :where(button) { min-width: 44px; }
+  .panel :where(a[href]) { display: inline-flex; align-items: center; }
+}
+
+.panel { overflow-wrap: break-word; }
+
+/* Keeps the page behind a dialog from scrolling */
+.panel dialog:modal { overscroll-behavior: contain; }
+.panel dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+
+/* The floating GitHub link would cover the buttons of the panel */
+#global:has(.panel) #social { display: none; }
+
+@media (max-width: 639px) {
+  #global:has(.panel) header > div { padding-block: 0.5rem; }
+
+  /* Forms fill the whole screen. dvh follows Safari's toolbar as it appears and disappears. */
+  .panel dialog.panel-form {
+    width: 100%;
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .panel dialog.panel-form form { min-height: calc(100vh - 3.75rem); min-height: calc(100dvh - 3.75rem); }
+}
+
+/* A focused field must not end up behind the bars at the top and bottom of a form */
+.panel dialog.panel-form { scroll-padding-block: 4.5rem 6rem; }

@@ -3,6 +3,7 @@ package panel
 import (
 	"encoding/json"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -10,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TwiN/gatus/v5/alerting"
 	"github.com/TwiN/gatus/v5/config"
 	"github.com/gofiber/fiber/v2"
+	"gopkg.in/yaml.v3"
 )
 
 const testPassword = "correct-horse-battery"
@@ -167,7 +170,7 @@ func TestMonitors(t *testing.T) {
 		"invalid-interval":    monitorJSON("x", "tcp://127.0.0.1:1", "often"),
 		"no-conditions":       `{"name":"x","url":"tcp://127.0.0.1:1","interval":"1m"}`,
 		"invalid-condition":   `{"name":"x","url":"tcp://127.0.0.1:1","interval":"1m","conditions":["nope"]}`,
-		"unknown-channel":     `{"name":"x","url":"tcp://127.0.0.1:1","interval":"1m","conditions":["[CONNECTED] == true"],"alerts":[{"type":"pagerduty"}]}`,
+		"unknown-channel":     `{"name":"x","url":"tcp://127.0.0.1:1","interval":"1m","conditions":["[CONNECTED] == true"],"alerts":[{"type":"nope"}]}`,
 		"null-alert":          `{"name":"x","url":"tcp://127.0.0.1:1","interval":"1m","conditions":["[CONNECTED] == true"],"alerts":[null]}`,
 		"not-json":            `{`,
 	} {
@@ -220,26 +223,93 @@ func TestHandWrittenSettingsInPanelFileAreNotLost(t *testing.T) {
 	}
 }
 
+func TestWebsiteThatDoesNotAnswerIsDown(t *testing.T) {
+	c := newClient(t, nil).login()
+	if response := c.expect(200, "POST", "/monitors/test", `{"name":"a","url":"http://127.0.0.1:1","interval":"1m","conditions":["[STATUS] < 400"]}`); !strings.Contains(response, `"success":false`) {
+		t.Error("unexpected result:", response)
+	}
+}
+
 func TestChannels(t *testing.T) {
 	c := newClient(t, nil).login()
 	c.expect(400, "PUT", "/channels/telegram", `{"id":"1"}`)
 	c.expect(404, "GET", "/nope", "")
-	c.expect(400, "PUT", "/channels/pagerduty", `{}`)
-	c.expect(400, "PUT", "/channels/email", `{"host":"smtp.example.org","port":0,"from":"a@example.org","to":"b@example.org"}`)
+	c.expect(400, "PUT", "/channels/nope", `{}`)
+	c.expect(400, "PUT", "/channels/pagerduty", `{"integration-key":"too-short"}`)
+	c.expect(400, "PUT", "/channels/email", `{"host":"smtp.example.org","port":"x","from":"a@example.org","to":"b@example.org"}`)
 	c.expect(204, "PUT", "/channels/telegram", `{"token":"s3cret","id":"1"}`)
 	c.expect(204, "PUT", "/channels/telegram", `{"token":"","id":"2"}`)
-	c.expect(204, "PUT", "/channels/email", `{"host":"smtp.example.org","port":587,"password":"s3cret","from":"a@example.org","to":"b@example.org"}`)
-	c.expect(400, "PUT", "/channels/email", `{"host":"evil.example.org","port":587,"from":"a@example.org","to":"b@example.org"}`)
-	if response := c.expect(200, "GET", "/channels", ""); strings.Contains(response, "s3cret") || !strings.Contains(response, `"hasSecret":{"email":true,"telegram":true}`) {
+	c.expect(204, "PUT", "/channels/email", `{"host":"smtp.example.org","port":"587","password":"s3cret","from":"a@example.org","to":"b@example.org"}`)
+	c.expect(400, "PUT", "/channels/email", `{"host":"evil.example.org","port":"587","from":"a@example.org","to":"b@example.org"}`)
+	c.expect(400, "POST", "/channels/email/test", `{"host":"evil.example.org","port":"587","from":"a@example.org","to":"b@example.org"}`)
+	if response := c.expect(200, "GET", "/channels", ""); strings.Contains(response, "s3cret") || !strings.Contains(response, `"hasSecret":{"password":true}`) || !strings.Contains(response, `"port":"587"`) {
 		t.Error("unexpected channels:", response)
 	}
-	if strings.Count(c.file(), "s3cret") != 2 || !strings.Contains(c.file(), `id: "2"`) {
+	if strings.Count(c.file(), "s3cret") != 2 || !strings.Contains(c.file(), `id: "2"`) || !strings.Contains(c.file(), "port: 587") {
 		t.Error("the secrets should have been kept:", c.file())
 	}
 	c.expect(204, "POST", "/monitors", `{"name":"a","url":"tcp://127.0.0.1:1","interval":"1m","conditions":["[CONNECTED] == true"],"alerts":[{"type":"telegram"},{"type":"email"}]}`)
 	c.expect(204, "DELETE", "/channels/telegram", "")
 	if strings.Contains(c.file(), "telegram") || !strings.Contains(c.file(), "type: email") {
 		t.Error("only the alerts of the removed channel should be gone:", c.file())
+	}
+}
+
+// TestChannelTypes makes sure that the forms match what Gatus expects, including after an update of Gatus
+func TestChannelTypes(t *testing.T) {
+	special := map[string]string{
+		"integration-key": strings.Repeat("k", 32), "application-token": strings.Repeat("k", 30), "user-key": strings.Repeat("k", 30),
+		"incident-io/url": "https://api.incident.io/v2/alert_events/http/x", "ntfy/token": "tk_x", "headers": "A: b",
+	}
+	for _, channel := range channelTypes {
+		t.Run(channel.Type, func(t *testing.T) {
+			values := make(map[string]string)
+			for _, f := range channel.Fields {
+				switch {
+				case special[channel.Type+"/"+f.Key] != "":
+					values[f.Key] = special[channel.Type+"/"+f.Key]
+				case special[f.Key] != "":
+					values[f.Key] = special[f.Key]
+				case f.Kind != kindNumber && f.Placeholder == "":
+					values[f.Key] = "x"
+				default:
+					values[f.Key] = f.Placeholder
+				}
+			}
+			settings, err := channel.apply(nil, values)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := yaml.Marshal(map[string]any{channel.Type: settings})
+			decoder := yaml.NewDecoder(strings.NewReader(string(data)))
+			decoder.KnownFields(true)
+			if err = decoder.Decode(&alerting.Config{}); err != nil {
+				t.Fatal("Gatus does not know these settings:", err)
+			}
+			if channel.Type == "github" || channel.Type == "gitea" {
+				return // their validation logs in to the server
+			}
+			if _, err = channel.newProvider(settings); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+func TestSendTestMessageThroughWebhook(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, r.Header.Get("X-Key")+" "+string(data))
+	}))
+	defer server.Close()
+	c := newClient(t, nil).login()
+	c.expect(204, "POST", "/channels/custom/test", `{"url":"`+server.URL+`","method":"POST","body":"[ALERT_TRIGGERED_OR_RESOLVED] [ALERT_DESCRIPTION]","headers":"X-Key: k"}`)
+	if len(bodies) != 2 || !strings.HasPrefix(bodies[0], "k TRIGGERED This is only a test") || !strings.HasPrefix(bodies[1], "k RESOLVED") {
+		t.Error("unexpected messages:", bodies)
+	}
+	if strings.Contains(c.file(), "custom") {
+		t.Error("a test must not save anything")
 	}
 }
 
