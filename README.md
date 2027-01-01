@@ -1,3 +1,6 @@
+> **This is an unofficial fork of [TwiN/gatus](https://github.com/TwiN/gatus) with a web control panel.**
+> See [docs/control-panel.md](docs/control-panel.md). Everything below is the documentation of Gatus itself.
+
 [![Gatus](.github/assets/logo-with-dark-text.png)](https://gatus.io)
 
 ![test](https://github.com/TwiN/gatus/actions/workflows/test.yml/badge.svg)

@@ -10,6 +10,7 @@ import (
 	"github.com/TwiN/gatus/v5/config"
 	"github.com/TwiN/gatus/v5/controller"
 	"github.com/TwiN/gatus/v5/metrics"
+	"github.com/TwiN/gatus/v5/panel"
 	"github.com/TwiN/gatus/v5/storage/store"
 	"github.com/TwiN/gatus/v5/watchdog"
 	"github.com/TwiN/logr"
@@ -27,6 +28,11 @@ func main() {
 		time.Sleep(time.Duration(delayInSeconds) * time.Second)
 	}
 	configureLogging()
+	// gatus-panel: create the panel's file and allow starting without any endpoint
+	if err := panel.Initialize(); err != nil {
+		panic(err)
+	}
+	config.AllowNoEndpoints = panel.Enabled()
 	cfg, err := loadConfiguration()
 	if err != nil {
 		panic(err)
@@ -225,15 +231,14 @@ func closeTunnels(cfg *config.Config) {
 
 func listenToConfigurationFileChanges(cfg *config.Config) {
 	for {
-		time.Sleep(30 * time.Second)
-		if cfg.HasLoadedConfigurationBeenModified() {
+		reloadRequested := panel.WaitForReloadRequest(30 * time.Second) // gatus-panel: apply changes made in the panel right away
+		if reloadRequested || cfg.HasLoadedConfigurationBeenModified() {
 			logr.Info("[main.listenToConfigurationFileChanges] Configuration file has been modified")
-			stop(cfg)
-			time.Sleep(time.Second) // Wait a bit to make sure everything is done.
-			save()
+			// gatus-panel: the new configuration is loaded before stopping. Upstream stops first, which means that nothing
+			// is monitored anymore after an invalid update, even with skip-invalid-config-update.
 			updatedConfig, err := loadConfiguration()
 			if err != nil {
-				if cfg.SkipInvalidConfigUpdate {
+				if cfg.SkipInvalidConfigUpdate || panel.Enabled() {
 					logr.Errorf("[main.listenToConfigurationFileChanges] Failed to load new configuration: %s", err.Error())
 					logr.Error("[main.listenToConfigurationFileChanges] The configuration file was updated, but it is not valid. The old configuration will continue being used.")
 					// Update the last file modification time to avoid trying to process the same invalid configuration again
@@ -243,6 +248,9 @@ func listenToConfigurationFileChanges(cfg *config.Config) {
 					panic(err)
 				}
 			}
+			stop(cfg)
+			time.Sleep(time.Second) // Wait a bit to make sure everything is done.
+			save()
 			store.Get().Close()
 			initializeStorage(updatedConfig)
 			start(updatedConfig)

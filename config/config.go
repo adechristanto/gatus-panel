@@ -296,7 +296,7 @@ func parseAndValidateConfigBytes(yamlBytes []byte) (config *Config, err error) {
 		return
 	}
 	// Check if the configuration file at least has endpoints configured
-	if config == nil || (len(config.Endpoints) == 0 && len(config.Suites) == 0) {
+	if config == nil || (len(config.Endpoints) == 0 && len(config.Suites) == 0 && !AllowNoEndpoints) { // gatus-panel: AllowNoEndpoints
 		err = ErrNoEndpointOrSuiteInConfig
 	} else {
 		// XXX: Remove this in v6.0.0
