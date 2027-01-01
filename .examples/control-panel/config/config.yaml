@@ -1,0 +1,4 @@
+# Everything that is not managed by the control panel goes here. The panel keeps its own file, panel.yaml, next to it.
+storage:
+  type: sqlite
+  path: /data/data.db
