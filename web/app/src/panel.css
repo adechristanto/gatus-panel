@@ -9,7 +9,8 @@
   .panel :where(a[href]) { display: inline-flex; align-items: center; }
 }
 
-.panel { overflow-wrap: break-word; }
+/* Without "manipulation", two quick taps on a button zoom in */
+.panel { overflow-wrap: break-word; touch-action: manipulation; }
 
 /* Keeps the page behind a dialog from scrolling */
 .panel dialog:modal { overscroll-behavior: contain; }

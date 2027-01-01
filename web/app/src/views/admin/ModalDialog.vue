@@ -1,8 +1,9 @@
 <template>
   <dialog
     ref="dialog"
+    tabindex="-1"
     :aria-label="title"
-    class="m-auto w-[calc(100%-1.5rem)] max-h-[92vh] overflow-y-auto rounded-lg border bg-card text-card-foreground p-0 shadow-xl backdrop:bg-black/50 dark:backdrop:bg-black/70"
+    class="m-auto w-[calc(100%-1.5rem)] max-h-[92vh] overflow-y-auto outline-none rounded-lg border bg-card text-card-foreground p-0 shadow-xl backdrop:bg-black/50 dark:backdrop:bg-black/70"
     :class="wide ? 'panel-form max-w-2xl' : 'max-w-md'"
     @cancel.prevent="$emit('close')"
   >
@@ -21,12 +22,16 @@ import { onMounted, ref } from 'vue'
 import { X } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 
-defineProps({
+const props = defineProps({
   title: { type: String, required: true },
   wide: { type: Boolean, default: false }
 })
 defineEmits(['close'])
 
 const dialog = ref(null)
-onMounted(() => dialog.value.showModal())
+onMounted(() => {
+  dialog.value.showModal()
+  // Otherwise the focus, and the frame around it, would be on the close button
+  if (props.wide) dialog.value.focus()
+})
 </script>

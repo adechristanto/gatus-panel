@@ -275,7 +275,15 @@ const confirm = () => {
   return run()
 }
 
+// Browsers on iOS zoom in on a field that gets the focus, and stay zoomed in. This stops it, while zooming with two
+// fingers keeps working there. Other systems would lose that, so they are left alone.
+const keepZoomOnIOS = () => {
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  if (isIOS) document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1')
+}
+
 onMounted(() => {
+  keepZoomOnIOS()
   start()
   timer = setInterval(() => {
     if (session.value?.authenticated && !busy.value && !document.hidden) loadMonitors().catch(handleError)
